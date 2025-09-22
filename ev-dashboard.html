@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>전기차 충전 기록 대시보드</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+            color: #1f2937;
+        }
+        canvas {
+            max-height: 400px;
+        }
+        .autocomplete-list {
+            position: absolute;
+            background-color: white;
+            border: 1px solid #d1d5db;
+            border-radius: 0.5rem;
+            max-height: 150px;
+            overflow-y: auto;
+            z-index: 10;
+            width: calc(100% - 2rem);
+            top: 100%;
+            left: 1rem;
+        }
+        .autocomplete-item {
+            padding: 0.5rem 1rem;
+            cursor: pointer;
+        }
+        .autocomplete-item:hover {
+            background-color: #f3f4f6;
+        }
+    </style>
+</head>
+<body class="p-6">
+
+    <div id="app" class="max-w-4xl mx-auto bg-white rounded-xl shadow-lg p-8">
+        <!-- Main Dashboard Section -->
+        <div id="main-dashboard" class="space-y-8">
+            <h1 class="text-3xl font-bold text-center mb-6 text-gray-800">전기차 충전 대시보드</h1>
+            <p class="text-center text-gray-500 mb-8">
+                매일 충전 데이터를 입력하고, 요약 그래프를 확인해보세요.
+            </p>
+            <div id="user-info" class="text-center text-sm text-gray-600 mb-4">
+                <span id="user-id-display">사용자 ID: 로딩 중...</span>
+            </div>
+
+            <!-- Input Form Section -->
+            <div class="bg-gray-50 p-6 rounded-lg shadow-inner">
+                <h2 class="text-xl font-semibold mb-4">새 데이터 입력</h2>
+                <form id="input-form" class="space-y-4">
+                    <div>
+                        <label for="date-input" class="block text-sm font-medium text-gray-700">날짜</label>
+                        <input type="date" id="date-input" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2" required>
+                    </div>
+                    <div>
+                        <label for="kwh" class="block text-sm font-medium text-gray-700">충전량 (kWh)</label>
+                        <input type="number" id="kwh" step="0.01" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2" required>
+                    </div>
+                    <div>
+                        <label for="cost" class="block text-sm font-medium text-gray-700">충전 금액 (원)</label>
+                        <input type="number" id="cost" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2" required>
+                    </div>
+                    <div class="relative">
+                        <label for="location" class="block text-sm font-medium text-gray-700">충전 장소</label>
+                        <input type="text" id="location" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm p-2" autocomplete="off">
+                        <div id="location-autocomplete" class="autocomplete-list hidden"></div>
+                    </div>
+                    <button type="submit" class="w-full inline-flex justify-center py-2 px-4 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500">데이터 추가</button>
+                </form>
+            </div>
+
+            <!-- Summary Table -->
+            <div class="bg-gray-50 p-6 rounded-lg shadow-inner">
+                <h2 class="text-xl font-semibold mb-4">월별 충전량 요약</h2>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-gray-200 rounded-lg">
+                        <thead class="bg-gray-100">
+                            <tr>
+                                <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">월</th>
+                                <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">충전량 (kWh)</th>
+                                <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">충전 금액 (원)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="summary-table-body" class="bg-white divide-y divide-gray-200">
+                            <!-- JavaScript will insert data here -->
+                        </tbody>
+                        <tfoot>
+                            <tr class="font-bold bg-gray-200 text-gray-800">
+                                <td class="px-6 py-3">총합</td>
+                                <td id="total-kwh" class="px-6 py-3">0</td>
+                                <td id="total-cost" class="px-6 py-3">0</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Chart Section -->
+            <div class="bg-gray-50 p-6 rounded-lg shadow-inner">
+                <h2 class="text-xl font-semibold mb-4">월별 충전량 추이</h2>
+                <canvas id="monthlyChart" class="w-full h-80"></canvas>
+            </div>
+        </div>
+
+        <!-- Monthly Detail Section (hidden initially) -->
+        <div id="monthly-detail" class="space-y-8 hidden">
+            <button id="back-button" class="inline-flex items-center px-4 py-2 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500">
+                <svg class="-ml-1 mr-2 h-5 w-5 text-gray-400" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor">
+                    <path fill-rule="evenodd" d="M12.707 5.293a1 1 0 010 1.414L9.414 10l3.293 3.293a1 1 0 01-1.414 1.414l-4-4a1 1 0 010-1.414l4-4a1 1 0 011.414 0z" clip-rule="evenodd" />
+                </svg>
+                뒤로가기
+            </button>
+            <h2 id="detail-title" class="text-2xl font-bold text-center"></h2>
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200 rounded-lg">
+                    <thead class="bg-gray-100">
+                        <tr>
+                            <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">날짜</th>
+                            <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">충전량 (kWh)</th>
+                            <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">충전 금액 (원)</th>
+                            <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">충전 장소</th>
+                            <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">단가 (원/kWh)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="detail-table-body" class="bg-white divide-y divide-gray-200">
+                        <!-- JavaScript will insert data here -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, addDoc, onSnapshot, collection, query, orderBy, setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Firebase configuration and initialization
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        let app, db, auth, userId;
+
+        const authPromise = new Promise((resolve, reject) => {
+            try {
+                app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+                setLogLevel('debug'); // Enable Firestore logging
+                
+                // onAuthStateChanged 리스너는 인증 상태가 변경될 때마다 호출됩니다.
+                onAuthStateChanged(auth, (user) => {
+                    if (user) {
+                        userId = user.uid;
+                        console.log("User authenticated:", userId);
+                        document.getElementById('user-id-display').textContent = `사용자 ID: ${userId}`;
+                        
+                        // 사용자가 인증된 후에만 데이터 가져오기 리스너를 설정합니다.
+                        const collectionPath = `/artifacts/${appId}/users/${userId}/ev_records`;
+                        onSnapshot(collection(db, collectionPath), (querySnapshot) => {
+                            const currentRecords = querySnapshot.docs.map(doc => doc.data());
+                            renderDashboard(currentRecords);
+                        }, (error) => {
+                            console.error("Error fetching documents: ", error);
+                        });
+                        resolve();
+                    } else {
+                        // 사용자가 로그아웃 상태일 때 (예: 앱 초기 로드 시)
+                        console.log("No user is signed in.");
+                        document.getElementById('user-id-display').textContent = `사용자 ID: 로딩 중...`;
+                        // reject(); // 인증 실패 시 reject하는 대신 조용히 대기
+                    }
+                });
+
+                // 초기 토큰이 있다면 커스텀 토큰으로 로그인 시도
+                if (initialAuthToken) {
+                    signInWithCustomToken(auth, initialAuthToken).catch(error => {
+                        console.error("Custom token sign-in failed:", error);
+                        // 실패 시 익명 로그인으로 폴백
+                        signInAnonymously(auth);
+                    });
+                } else {
+                    // 토큰이 없다면 익명 로그인 시도
+                    signInAnonymously(auth);
+                }
+            } catch (error) {
+                console.error("Firebase initialization failed:", error);
+                reject(error);
+            }
+        });
+
+        let chart;
+
+        // Function to show/hide sections
+        function showSection(sectionId) {
+            document.getElementById('main-dashboard').classList.add('hidden');
+            document.getElementById('monthly-detail').classList.add('hidden');
+            document.getElementById(sectionId).classList.remove('hidden');
+        }
+        
+        // Render summary table and chart based on all records
+        function renderDashboard(records) {
+            const monthlySummary = {};
+            records.forEach(record => {
+                const date = new Date(record.date);
+                const monthName = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+                if (!monthlySummary[monthName]) {
+                    monthlySummary[monthName] = { kwh: 0, cost: 0, records: [] };
+                }
+                monthlySummary[monthName].kwh += record.kwh;
+                monthlySummary[monthName].cost += record.cost;
+                monthlySummary[monthName].records.push(record);
+            });
+            const sortedMonths = Object.keys(monthlySummary).sort();
+            const monthlyData = sortedMonths.map(month => ({
+                month: month,
+                kwh: monthlySummary[month].kwh,
+                cost: monthlySummary[month].cost,
+                records: monthlySummary[month].records
+            }));
+        
+            // Render summary table
+            const tbody = document.getElementById('summary-table-body');
+            const totalKwhCell = document.getElementById('total-kwh');
+            const totalCostCell = document.getElementById('total-cost');
+            
+            tbody.innerHTML = '';
+            
+            let totalKwh = 0;
+            let totalCost = 0;
+
+            if (monthlyData.length === 0) {
+                const noDataRow = document.createElement('tr');
+                noDataRow.innerHTML = `<td colspan="3" class="px-6 py-4 text-center text-sm text-gray-500">데이터가 없습니다. 새로운 데이터를 입력해 주세요.</td>`;
+                tbody.appendChild(noDataRow);
+            } else {
+                monthlyData.forEach(item => {
+                    const row = document.createElement('tr');
+                    row.className = 'cursor-pointer hover:bg-gray-100';
+                    row.innerHTML = `
+                        <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">${item.month.substring(5)}월</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${item.kwh.toFixed(2)}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${item.cost.toLocaleString()}</td>
+                    `;
+                    row.onclick = () => renderMonthlyDetail(item.month, item.records);
+                    tbody.appendChild(row);
+
+                    totalKwh += item.kwh;
+                    totalCost += item.cost;
+                });
+            }
+
+            totalKwhCell.textContent = totalKwh.toFixed(2);
+            totalCostCell.textContent = totalCost.toLocaleString();
+
+            // Render chart
+            const ctx = document.getElementById('monthlyChart').getContext('2d');
+            const labels = monthlyData.map(item => item.month.substring(5) + '월');
+            const kwhData = monthlyData.map(item => item.kwh);
+            const costData = monthlyData.map(item => item.cost);
+
+            if (chart) {
+                chart.destroy();
+            }
+
+            chart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        {
+                            label: '충전량 (kWh)',
+                            data: kwhData,
+                            backgroundColor: 'rgba(79, 70, 229, 0.8)',
+                            borderColor: 'rgba(79, 70, 229, 1)',
+                            borderWidth: 1
+                        },
+                        {
+                            label: '충전 금액 (원)',
+                            data: costData,
+                            backgroundColor: 'rgba(129, 140, 248, 0.8)',
+                            borderColor: 'rgba(129, 140, 248, 1)',
+                            borderWidth: 1
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            beginAtZero: true
+                        }
+                    }
+                }
+            });
+        }
+        
+        // Render monthly detail page
+        function renderMonthlyDetail(monthKey, records) {
+            document.getElementById('detail-title').textContent = `${monthKey.substring(5)}월 상세 기록`;
+            const tbody = document.getElementById('detail-table-body');
+            tbody.innerHTML = '';
+            
+            records.sort((a, b) => new Date(a.date) - new Date(b.date)).forEach(record => {
+                const row = document.createElement('tr');
+                const unitPrice = record.kwh > 0 ? (record.cost / record.kwh).toFixed(2) : 0;
+                row.innerHTML = `
+                    <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">${record.date.substring(0, 10)}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${record.kwh.toFixed(2)}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${record.cost.toLocaleString()}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${record.location || '정보 없음'}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${unitPrice}</td>
+                `;
+                tbody.appendChild(row);
+            });
+            showSection('monthly-detail');
+        }
+
+        // Get unique locations for autocomplete
+        function getUniqueLocations(records) {
+            const locations = new Set();
+            records.forEach(record => {
+                if (record.location) {
+                    locations.add(record.location);
+                }
+            });
+            return Array.from(locations).sort();
+        }
+
+        // Autocomplete functionality
+        const locationInput = document.getElementById('location');
+        const autocompleteList = document.getElementById('location-autocomplete');
+
+        let currentRecords = [];
+
+        locationInput.addEventListener('focus', () => {
+            const uniqueLocations = getUniqueLocations(currentRecords);
+            autocompleteList.innerHTML = '';
+            if (uniqueLocations.length > 0) {
+                uniqueLocations.forEach(location => {
+                    const item = document.createElement('div');
+                    item.className = 'autocomplete-item';
+                    item.textContent = location;
+                    item.onclick = () => {
+                        locationInput.value = location;
+                        autocompleteList.classList.add('hidden');
+                    };
+                    autocompleteList.appendChild(item);
+                });
+                autocompleteList.classList.remove('hidden');
+            }
+        });
+
+        locationInput.addEventListener('blur', (e) => {
+            // Delay hiding to allow for click event on item
+            setTimeout(() => {
+                if (!autocompleteList.contains(e.relatedTarget)) {
+                    autocompleteList.classList.add('hidden');
+                }
+            }, 100);
+        });
+
+        // Form submit handler
+        document.getElementById('input-form').addEventListener('submit', async function(event) {
+            event.preventDefault();
+
+            await authPromise;
+            if (!userId) {
+                console.error("User not authenticated. Cannot save data.");
+                return;
+            }
+
+            const dateInput = document.getElementById('date-input').value;
+            const kwh = parseFloat(document.getElementById('kwh').value);
+            const cost = parseInt(document.getElementById('cost').value);
+            const location = document.getElementById('location').value.trim();
+
+            if (dateInput && !isNaN(kwh) && !isNaN(cost)) {
+                try {
+                    // Update collection path to match security rules
+                    const collectionPath = `/artifacts/${appId}/users/${userId}/ev_records`;
+                    await addDoc(collection(db, collectionPath), {
+                        date: dateInput,
+                        kwh: kwh,
+                        cost: cost,
+                        location: location,
+                        timestamp: new Date()
+                    });
+                    this.reset();
+                    locationInput.focus();
+                } catch (e) {
+                    console.error("Error adding document: ", e);
+                }
+            }
+        });
+
+        // Back button handler
+        document.getElementById('back-button').addEventListener('click', function() {
+            showSection('main-dashboard');
+        });
+
+        // Initial rendering and data fetching
+        window.onload = async function() {
+            // Set date input to today's date
+            const today = new Date();
+            const year = today.getFullYear();
+            const month = String(today.getMonth() + 1).padStart(2, '0');
+            const day = String(today.getDate()).padStart(2, '0');
+            document.getElementById('date-input').value = `${year}-${month}-${day}`;
+            showSection('main-dashboard');
+        };
+    </script>
+
+</body>
+</html>
